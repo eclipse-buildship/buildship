@@ -297,7 +297,7 @@ abstract class WorkspaceSpecification extends Specification {
                         mavenCentral()
                     } else {
                         maven {
-                            url = "https://repo1.maven.org/maven2/"
+                            url = "https://repo.maven.apache.org/maven2/"
                         }
                     }
                 }
