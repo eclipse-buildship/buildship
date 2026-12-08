@@ -11,7 +11,9 @@ package org.eclipse.buildship.core.internal.workspace;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 import org.gradle.tooling.model.eclipse.EclipseProject;
@@ -24,6 +26,7 @@ import com.google.common.collect.ImmutableList;
 
 import org.eclipse.core.resources.IProject;
 import org.eclipse.core.resources.IProjectDescription;
+import org.eclipse.core.resources.IResource;
 import org.eclipse.core.resources.IWorkspaceRunnable;
 import org.eclipse.core.resources.ResourcesPlugin;
 import org.eclipse.core.runtime.CoreException;
@@ -35,6 +38,7 @@ import org.eclipse.buildship.core.internal.configuration.BuildConfiguration;
 import org.eclipse.buildship.core.internal.configuration.ConfigurationManager;
 import org.eclipse.buildship.core.internal.configuration.GradleProjectNature;
 import org.eclipse.buildship.core.internal.configuration.ProjectConfiguration;
+import org.eclipse.buildship.core.internal.util.file.FileUtils;
 
 /**
  * Synchronizes the given Gradle build with the Eclipse workspace.
@@ -47,6 +51,7 @@ public final class SynchronizeGradleBuildOperation {
     private final ProjectConfigurators configurators;
 
     private List<SynchronizationProblem> failures;
+    private Map<File, String> projectNamesByDirectory;
 
 
     public SynchronizeGradleBuildOperation(Set<EclipseProject> allProjects, InternalGradleBuild gradleBuild, NewProjectHandler newProjectHandler, ProjectConfigurators configurators) {
@@ -61,6 +66,7 @@ public final class SynchronizeGradleBuildOperation {
         progress.setTaskName(String.format("Synchronizing Gradle build at %s", this.gradleBuild.getBuildConfig().getRootProjectDirectory()));
 
         this.failures = new ArrayList<>();
+        this.projectNamesByDirectory = new HashMap<>();
         synchronizeProjectsWithWorkspace(progress);
         return this.failures;
     }
@@ -91,11 +97,12 @@ public final class SynchronizeGradleBuildOperation {
     private List<IProject> getOpenWorkspaceProjectsRemovedFromGradleBuild() {
         // in the workspace, find all projects with a Gradle nature that belong to the same Gradle build (based on the root project directory) but
         // which do not match the location of one of the Gradle projects of that build
-        final Set<File> gradleProjectDirectories = FluentIterable.from(this.allProjects).transform(new Function<EclipseProject, File>() {
+        final Set<File> gradleProjectDirectories = FluentIterable.from(this.allProjects).transformAndConcat(new Function<EclipseProject, List<File>>() {
 
             @Override
-            public File apply(EclipseProject gradleProject) {
-                return gradleProject.getProjectDirectory();
+            public List<File> apply(EclipseProject gradleProject) {
+                File directory = gradleProject.getProjectDirectory();
+                return ImmutableList.of(directory, FileUtils.canonicalize(directory));
             }
         }).toSet();
 
@@ -120,6 +127,13 @@ public final class SynchronizeGradleBuildOperation {
     private void synchronizeGradleProjectWithWorkspaceProject(EclipseProject project, SubMonitor progress) throws CoreException {
         progress.setWorkRemaining(1);
         progress.subTask(String.format("Synchronize Gradle project %s with workspace project", project.getName()));
+        // Eclipse allows one project per directory, so only the first Gradle project in a directory is synchronized
+        File directory = FileUtils.canonicalize(project.getProjectDirectory());
+        String directoryOwner = this.projectNamesByDirectory.putIfAbsent(directory, project.getName());
+        if (directoryOwner != null) {
+            reportSharedDirectory(project, directoryOwner, directory);
+            return;
+        }
         // check if a project already exists in the workspace at the location of the Gradle project to import
         Optional<IProject> workspaceProject = CorePlugin.workspaceOperations().findProjectByLocation(project.getProjectDirectory());
         SubMonitor childProgress = progress.newChild(1, SubMonitor.SUPPRESS_ALL_LABELS);
@@ -130,6 +144,13 @@ public final class SynchronizeGradleBuildOperation {
                 synchronizeNonWorkspaceProject(project, childProgress);
             }
         }
+    }
+
+    private void reportSharedDirectory(EclipseProject project, String directoryOwner, File directory) {
+        Optional<IProject> workspaceProject = CorePlugin.workspaceOperations().findProjectByLocation(directory);
+        IResource resource = workspaceProject.isPresent() ? workspaceProject.get() : ResourcesPlugin.getWorkspace().getRoot();
+        String message = String.format("Project %s is not synchronized because project %s already uses its directory %s.", project.getName(), directoryOwner, directory);
+        this.failures.add(SynchronizationProblem.newWarning(CorePlugin.PLUGIN_ID, resource, message, null));
     }
 
     private void synchronizeWorkspaceProject(EclipseProject project, IProject workspaceProject, SubMonitor progress) throws CoreException {
@@ -153,7 +174,8 @@ public final class SynchronizeGradleBuildOperation {
         // save the project configuration; has to be called after workspace project is in sync with the file system
         // otherwise the Eclipse preferences API will throw BackingStoreException
         ConfigurationManager configManager = CorePlugin.configurationManager();
-        ProjectConfiguration projectConfig = configManager.createProjectConfiguration(this.gradleBuild.getBuildConfig(), project.getProjectDirectory());
+        // the path to the root project is resolved against the canonical project location
+        ProjectConfiguration projectConfig = configManager.createProjectConfiguration(this.gradleBuild.getBuildConfig(), FileUtils.canonicalize(project.getProjectDirectory()));
         configManager.saveProjectConfiguration(projectConfig);
 
         workspaceProject = ProjectNameUpdater.updateProjectName(workspaceProject, project, this.allProjects, progress.newChild(1));

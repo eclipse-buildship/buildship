@@ -9,6 +9,11 @@
  ******************************************************************************/
 package org.eclipse.buildship.core
 
+import java.nio.file.Files
+import java.nio.file.Paths
+
+import spock.lang.IgnoreIf
+
 class ProjectConfiguratorTest extends BaseProjectConfiguratorTest {
 
     ProjectConfigurator configurator
@@ -69,5 +74,22 @@ class ProjectConfiguratorTest extends BaseProjectConfiguratorTest {
         then:
         1 * configurator.unconfigure({ ProjectContext pc -> pc.project.name == 'sub1' }, _)
         1 * configurator.unconfigure({ ProjectContext pc -> pc.project.name == 'sub2' }, _)
+    }
+
+    @IgnoreIf({ os.windows }) // creating symbolic links requires extra privileges on Windows
+    def "unconfigure() not called for a project in a symlinked directory"() {
+        setup:
+        File location = dir('ProjectConfiguratorTest') {
+            file 'settings.gradle', "include 'sub_v1'"
+            dir 'sub'
+        }
+        Files.createSymbolicLink(new File(location, 'sub_v1').toPath(), Paths.get('sub'))
+        importAndWait(location)
+
+        when:
+        synchronizeAndWait(location)
+
+        then:
+        0 * configurator.unconfigure(_, _)
     }
 }

@@ -24,6 +24,7 @@ import org.eclipse.core.runtime.SubMonitor;
 
 import org.eclipse.buildship.core.internal.CorePlugin;
 import org.eclipse.buildship.core.internal.UnsupportedConfigurationException;
+import org.eclipse.buildship.core.internal.util.file.FileUtils;
 
 /**
  * Updates project names to match the Gradle model. Moves other projects out of the way if necessary.
@@ -107,12 +108,13 @@ final class ProjectNameUpdater {
         return project.getName();
     }
 
-    private static Predicate<EclipseProject> eclipseProjectMatchesProjectDir(final File projectDir) {
+    private static Predicate<EclipseProject> eclipseProjectMatchesProjectDir(File projectDir) {
+        final File canonicalProjectDir = FileUtils.canonicalize(projectDir);
         return new Predicate<EclipseProject>() {
 
             @Override
             public boolean apply(EclipseProject candidate) {
-                return candidate.getProjectDirectory().equals(projectDir);
+                return FileUtils.canonicalize(candidate.getProjectDirectory()).equals(canonicalProjectDir);
             }
         };
     }

@@ -10,6 +10,7 @@
 package org.eclipse.buildship.core.internal.util.file;
 
 import java.io.File;
+import java.io.IOException;
 
 import com.google.common.base.Optional;
 import com.google.common.base.Strings;
@@ -71,6 +72,20 @@ public final class FileUtils {
             return Optional.absent();
         } else {
             return Optional.of(file.getAbsolutePath());
+        }
+    }
+
+    /**
+     * Returns the canonical form of the file, the form in which Eclipse stores project locations.
+     *
+     * @param file the file to canonicalize
+     * @return the canonical file, or the absolute file if the canonical form cannot be determined
+     */
+    public static File canonicalize(File file) {
+        try {
+            return file.getCanonicalFile();
+        } catch (IOException e) {
+            return file.getAbsoluteFile();
         }
     }
 

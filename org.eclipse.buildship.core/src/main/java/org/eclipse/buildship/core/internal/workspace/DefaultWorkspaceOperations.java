@@ -39,6 +39,7 @@ import org.eclipse.buildship.core.internal.CorePlugin;
 import org.eclipse.buildship.core.internal.GradlePluginsRuntimeException;
 import org.eclipse.buildship.core.internal.UnsupportedConfigurationException;
 import org.eclipse.buildship.core.internal.configuration.GradleProjectNature;
+import org.eclipse.buildship.core.internal.util.file.FileUtils;
 
 /**
  * Default implementation of the {@link WorkspaceOperations} interface.
@@ -63,6 +64,8 @@ public final class DefaultWorkspaceOperations implements WorkspaceOperations {
 
     @Override
     public Optional<IProject> findProjectByLocation(final File directory) {
+        // Eclipse canonicalizes the location when it creates a project, which resolves symbolic links
+        final File canonicalDirectory = FileUtils.canonicalize(directory);
         return FluentIterable.from(getAllProjects()).firstMatch(new Predicate<IProject>() {
 
             @Override
@@ -71,7 +74,7 @@ public final class DefaultWorkspaceOperations implements WorkspaceOperations {
                 // since Eclipse 3.4 projects can be non-local and they could return null locations
                 // for Buildship this is not the case, Gradle projects are always available on the
                 // local file system
-                return location != null && location.toFile().equals(directory);
+                return location != null && (location.toFile().equals(directory) || location.toFile().equals(canonicalDirectory));
             }
         });
     }
