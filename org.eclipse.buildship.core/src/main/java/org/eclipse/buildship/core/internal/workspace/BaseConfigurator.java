@@ -35,6 +35,7 @@ import org.eclipse.buildship.core.InitializationContext;
 import org.eclipse.buildship.core.ProjectConfigurator;
 import org.eclipse.buildship.core.ProjectContext;
 import org.eclipse.buildship.core.internal.CorePlugin;
+import org.eclipse.buildship.core.internal.util.file.FileUtils;
 import org.eclipse.buildship.core.internal.util.gradle.GradleVersion;
 import org.eclipse.buildship.core.internal.util.gradle.HierarchicalElementUtils;
 public class BaseConfigurator implements ProjectConfigurator {
@@ -51,9 +52,10 @@ public class BaseConfigurator implements ProjectConfigurator {
                 this.gradleVersion = GradleVersion.version(connection.getModel(BuildEnvironment.class).getGradle().getGradleVersion());
                 return EclipseModelUtils.queryModels(connection).values();
             }, monitor);
+            // projects that share a directory are synchronized as the first of them
             this.locationToProject = rootModels.stream()
                 .flatMap(p -> HierarchicalElementUtils.getAll(p).stream())
-                .collect(Collectors.toMap(p -> p.getProjectDirectory(), p -> p));
+                .collect(Collectors.toMap(p -> FileUtils.canonicalize(p.getProjectDirectory()), p -> p, (first, second) -> first));
         } catch (Exception e) {
             context.error("Cannot Query Eclipse model", e);
         }
@@ -130,7 +132,7 @@ public class BaseConfigurator implements ProjectConfigurator {
         if (path == null) {
             return null;
         }
-        return this.locationToProject.get(path.toFile());
+        return this.locationToProject.get(FileUtils.canonicalize(path.toFile()));
     }
 
     @Override
